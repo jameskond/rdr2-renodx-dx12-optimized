@@ -246,13 +246,13 @@ float3 ApplyToneMap(float3 _676, bool _679, float _638, float _m6, uint _m4, flo
     untonemapped = max((float3)(0.0), untonemapped * _638);
     [branch]
     if (RENODX_TONE_MAP_TYPE == 1.f) {  // Enhanced
-      float3 bt709_white_lms = renodx_tonemap_psycho22_StockmanLMSFromBT709((float3)(1.0));
       untonemapped = renodx_tonemap_psycho22_StockmanLMSFromBT709(untonemapped);
 
       float anchor_out = rdr2_tonemap_Apply(pivot_point, A, B, C, D, E, F, white_precompute);
       float3 anchor_out_lms = renodx_tonemap_psycho22_StockmanLMSFromBT709((float3)(anchor_out));
+      float3 pivot_lms = renodx_tonemap_psycho22_StockmanLMSFromBT709((float3)(pivot_point));
       float pivot_slope = rdr2_tonemap_Derivative(pivot_point, A, B, C, D, E, F) * white_precompute;
-      tonemapped = ApplyAnchoredAdaptationContrast(untonemapped, (2.0 * pivot_slope * pivot_point / anchor_out - 1.0) * 1.22, renodx_tonemap_psycho22_StockmanLMSFromBT709((float3)(pivot_point)), anchor_out_lms, 0.10f * pow(0.72f, 10.f), 1.f, 1.f);
+      tonemapped = ApplyAnchoredAdaptationContrast(untonemapped, (2.0 * pivot_slope * pivot_point / anchor_out - 1.0) * 1.22, pivot_lms, anchor_out_lms, 0.10f * pow(0.72f, 10.f), 1.f, 1.f);
       // tonemapped = ApplyAnchoredCInfinityBoundedPowerContrast(untonemapped, (pivot_slope * pivot_point / anchor_out), renodx_tonemap_psycho22_StockmanLMSFromBT709(vec3(pivot_point)), anchor_out_lms, 0.10f * pow(0.72f, 10.f), 1.f, 1.f);
 
       float3 precompression_lms = tonemapped;
@@ -263,8 +263,8 @@ float3 ApplyToneMap(float3 _676, bool _679, float _638, float _m6, uint _m4, flo
       tonemapped = renodx_tonemap_psycho23_ApplySignedOpponentRetentionAndGamutCompressionLMS(
           precompression_lms,
           compressed_lms,
-          renodx_tonemap_psycho22_StockmanLMSFromBT709((float3)(pivot_point)),
-          renodx_tonemap_psycho22_StockmanLMSFromBT709((float3)(anchor_out)),
+          pivot_lms,
+          anchor_out_lms,
           peak_white_lms,
           1.0,
           1.0);
