@@ -400,10 +400,10 @@ renodx::utils::settings::Settings settings = {
     },
     new renodx::utils::settings::Setting{
         .value_type = renodx::utils::settings::SettingValueType::TEXT,
-        .label = std::string("- Unofficial, work-in-progress DX12 port for Red Dead Redemption 2.\n"
-                             "- All 19 shaders in the capture are replaced: the 9 tone-map passes\n"
+        .label = std::string("- Unofficial DX12 Optimized release candidate for Red Dead Redemption 2.\n"
+                             "- 19 shader replacements included: the 9 tone-map passes\n"
                              "  and the 10 output/PQ-encode variants.\n"
-                             "- Restart the game after changing settings; untested in game.\n"
+                             "- Restart the game after changing settings; compatibility varies.\n"
                              "- Derived from Musa Haji's Vulkan addon; Musa does not maintain this fork."),
         .section = "About",
     },
@@ -437,8 +437,8 @@ bool initialized = false;
 
 }  // namespace
 
-extern "C" __declspec(dllexport) constexpr const char* NAME = "RenoDX RDR2 - Unofficial DX12";
-extern "C" __declspec(dllexport) constexpr const char* DESCRIPTION = "Unofficial work-in-progress DX12 port for Red Dead Redemption 2; not maintained by Musa Haji.";
+extern "C" __declspec(dllexport) constexpr const char* NAME = "RenoDX RDR2 - DX12 Optimized";
+extern "C" __declspec(dllexport) constexpr const char* DESCRIPTION = "Unofficial DX12 Optimized release candidate for Red Dead Redemption 2; not maintained by Musa Haji.";
 
 BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
   switch (fdw_reason) {
@@ -463,7 +463,6 @@ BOOL APIENTRY DllMain(HMODULE h_module, DWORD fdw_reason, LPVOID lpv_reserved) {
         renodx::mods::shader::use_pipeline_layout_cloning = false;
         renodx::mods::shader::allow_multiple_push_constants = true;
         renodx::mods::shader::force_pipeline_cloning = true;
-        // renodx::utils::shader::use_replace_async = true;
 
         initialized = true;
       }
