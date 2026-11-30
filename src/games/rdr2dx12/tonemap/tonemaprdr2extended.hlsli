@@ -58,6 +58,44 @@ float3 rdr2_tonemap_SolveCubic(float a3, float a2, float a1, float a0) {
   }
 }
 
+// Specialized maximum real root; preserve the one-real-root path.
+float rdr2_tonemap_SolveCubicMax(float a3, float a2, float a1, float a0) {
+  // Normalize: x = y - a2/(3a3)
+  float invA = 1.0 / a3;
+  float b = a2 * invA;
+  float c = a1 * invA;
+  float d = a0 * invA;
+
+  float shift = b / 3.0;
+  float p = c - (b * b) / 3.0;
+  float q = (2.0 * b * b * b) / 27.0 - (b * c) / 3.0 + d;
+
+  float halfQ = 0.5 * q;
+  float thirdP = p / 3.0;
+
+  float disc = halfQ * halfQ + thirdP * thirdP * thirdP;
+
+  if (disc > 0.0) {
+    // One real root
+    float s = sqrt(disc);
+    float u = rdr2_tonemap_SignCbrt(-halfQ + s);
+    float v = rdr2_tonemap_SignCbrt(-halfQ - s);
+    float y = u + v;
+    float x = y - shift;
+    return x;
+  } else {
+    // Three real roots
+    float t = 2.0 * sqrt(-thirdP);
+    float cosArg = (-halfQ) / sqrt(-(thirdP * thirdP * thirdP));
+    cosArg = clamp(cosArg, -1.0, 1.0);
+
+    float phi = acos(cosArg) / 3.0;
+
+    // phi is in [0, pi/3], so cos(phi) is the largest of the three.
+    return t * cos(phi) - shift;
+  }
+}
+
 // f(x) = (A x^2 + C x + D) / (A x^2 + B x + E) - F
 // f''(x) = 0 => cubic P3(x) = 0
 float rdr2_tonemap_FindSecondDerivativeRootMax(float A, float B, float C, float D, float E) {
@@ -66,8 +104,12 @@ float rdr2_tonemap_FindSecondDerivativeRootMax(float A, float B, float C, float 
   float a1 = 3.0 * A * (C * E - B * D);
   float a0 = A * D * E - A * E * E - B * B * D + B * C * E;
 
-  float3 roots = rdr2_tonemap_SolveCubic(a3, a2, a1, a0);
-  return max(roots.x, max(roots.y, roots.z));
+  // Degenerate/non-finite cases keep the original solver behavior.
+  if (a3 == 0.0 || !isfinite(a3) || !isfinite(a2) || !isfinite(a1) || !isfinite(a0)) {
+    float3 roots = rdr2_tonemap_SolveCubic(a3, a2, a1, a0);
+    return max(roots.x, max(roots.y, roots.z));
+  }
+  return rdr2_tonemap_SolveCubicMax(a3, a2, a1, a0);
 }
 
 // Hable/U2-style tonemap used in RDR2
