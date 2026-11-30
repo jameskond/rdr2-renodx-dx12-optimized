@@ -8,6 +8,10 @@ on:
     branches: ['main']
   workflow_dispatch:
 
+concurrency:
+  group: rdr2-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -59,6 +63,27 @@ jobs:
             }
           '@
           $source = $source.Replace($needle, $injection + "`n  " + $needle)
+          # Verify every archive before upstream extracts or executes its contents.
+          $installNeedle = '$installSucceeded = Install-ToolFromArchive -Name $name -ArchivePath $archivePath'
+          if ([regex]::Matches($source, [regex]::Escape($installNeedle)).Count -ne 1) {
+            throw 'Unexpected upstream archive installation implementation'
+          }
+          $verify = @'
+                $lockedHashes = @{
+                  'dxc_2026_02_20.zip' = 'a1e89031421cf3c1fca6627766ab3020ca4f962ac7e2caa7fab2b33a8436151e'
+                  'slang-2026.14.1-windows-x86_64.zip' = '5ed0a59d650a0af0aca45d5db4e083b3d8fb5cea05748747dd95dfbe9c580658'
+                  'glslang-16.5.0-windows-x86_64-release.zip' = '06b71298b750268c127f2ee7ae0ef7525e2068120c6c8a3a08b2f58ca6f325ce'
+                  'SPIRV-Tools-v2026.4-windows-x64.zip' = 'c9425807ef66c32e28791e22b1882078478f34eb16455c1fc6573ec91f1f2431'
+                }
+                $archiveName = [IO.Path]::GetFileName($archivePath)
+                if (-not $lockedHashes.ContainsKey($archiveName)) {
+                  throw "Unpinned shader tool archive: $archiveName"
+                }
+                if ((Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash -ne $lockedHashes[$archiveName]) {
+                  throw "Shader tool checksum mismatch: $archiveName"
+                }
+          '@
+          $source = $source.Replace($installNeedle, $verify + "`n      " + $installNeedle)
           [IO.File]::WriteAllText($scriptPath, $source)
           .\scripts\setup-dev-env.ps1 -Update -Tools dxc,slang,glslang,spirv-tools
           if ($LASTEXITCODE -ne 0) { throw 'Shader tool setup failed' }
