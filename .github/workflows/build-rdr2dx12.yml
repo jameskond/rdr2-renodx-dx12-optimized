@@ -115,3 +115,21 @@ jobs:
           name: rdr2dx12-${{ matrix.variant }}
           path: artifact/
           if-no-files-found: error
+
+  attest:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download stable build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name rdr2dx12-stable --dir artifact
+      - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
+        with:
+          subject-path: artifact/renodx-rdr2dx12.addon64
