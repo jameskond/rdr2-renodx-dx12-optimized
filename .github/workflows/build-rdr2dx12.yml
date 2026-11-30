@@ -1,8 +1,8 @@
-name: RDR2 DX12 experimental Windows build
+name: RDR2 DX12 stability candidate Node24
 
 on:
   push:
-    branches: ['perf/rdna2-optimization']
+    branches: ['perf/rdna2-stability']
   workflow_dispatch:
 
 permissions:
@@ -15,14 +15,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [baseline, experimental]
+        variant: [baseline, stable]
     steps:
-      - uses: actions/checkout@v4.1.7
+      - uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ matrix.variant == 'baseline' && 'f20c3c3003c29fc17697a7ab2ddf1cdc9389b0b0' || github.sha }}
+          ref: ${{ matrix.variant == 'baseline' && 'f20c3c3003c29fc17697a7ab2ddf1cdc9389b0b0' || '3adad3dec6c02d0ebfe2946e5b70049af8879fc2' }}
           path: port
           persist-credentials: false
-      - uses: actions/checkout@v4.1.7
+      - uses: actions/checkout@v7.0.1
         with:
           repository: clshortfuse/renodx
           ref: bfdb52d3c75a943690ab8eb9e6716bc2ed509492
@@ -41,15 +41,20 @@ jobs:
         shell: pwsh
         working-directory: upstream
         run: .\scripts\setup-dev-env.ps1 -Update -Tools dxc,slang,glslang,spirv-tools
-      - uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: amd64
-      - name: Configure CMake
+      - name: Configure and build in native Visual Studio environment
+        shell: pwsh
         working-directory: upstream
-        run: cmake --preset vs-x64
-      - name: Build only RDR2 DX12
-        working-directory: upstream
-        run: cmake --build --preset vs-x64-release --target rdr2dx12 --verbose
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $install = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if ($LASTEXITCODE -ne 0 -or -not $install) { throw 'Visual Studio C++ tools not found' }
+          & (Join-Path $install 'Common7/Tools/Launch-VsDevShell.ps1') -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) { throw 'MSVC initialization failed' }
+          cmake --preset vs-x64
+          if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed' }
+          cmake --build --preset vs-x64-release --target rdr2dx12 --verbose
+          if ($LASTEXITCODE -ne 0) { throw 'CMake build failed' }
       - name: Package add-on and provenance
         shell: pwsh
         run: |
@@ -64,7 +69,7 @@ jobs:
             "Upstream: $(git -C upstream rev-parse HEAD)"
             "SHA256: $hash"
           ) | Set-Content artifact/build-info.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: rdr2dx12-${{ matrix.variant }}
           path: artifact/
