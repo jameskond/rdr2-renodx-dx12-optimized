@@ -1,0 +1,71 @@
+name: RDR2 DX12 experimental Windows build
+
+on:
+  push:
+    branches: ['perf/rdna2-optimization']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [baseline, experimental]
+    steps:
+      - uses: actions/checkout@v4.1.7
+        with:
+          ref: ${{ matrix.variant == 'baseline' && 'f20c3c3003c29fc17697a7ab2ddf1cdc9389b0b0' || github.sha }}
+          path: port
+          persist-credentials: false
+      - uses: actions/checkout@v4.1.7
+        with:
+          repository: clshortfuse/renodx
+          ref: bfdb52d3c75a943690ab8eb9e6716bc2ed509492
+          submodules: recursive
+          path: upstream
+          persist-credentials: false
+      - name: Overlay DX12 port
+        shell: pwsh
+        run: |
+          $dest = 'upstream/src/games/rdr2dx12'
+          if (Test-Path $dest) { Remove-Item $dest -Recurse -Force }
+          Copy-Item 'port/src/games/rdr2dx12' $dest -Recurse
+          $shaders = @(Get-ChildItem "$dest/shaders" -Filter '*.ps_5_1.hlsl')
+          if ($shaders.Count -ne 19) { throw "Expected 19 shaders" }
+      - name: Set up shader tools
+        shell: pwsh
+        working-directory: upstream
+        run: .\scripts\setup-dev-env.ps1 -Update -Tools dxc,slang,glslang,spirv-tools
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: Configure CMake
+        working-directory: upstream
+        run: cmake --preset vs-x64
+      - name: Build only RDR2 DX12
+        working-directory: upstream
+        run: cmake --build --preset vs-x64-release --target rdr2dx12 --verbose
+      - name: Package add-on and provenance
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem upstream/build.vs -Recurse -File -Filter 'renodx-rdr2dx12.addon64')
+          if ($files.Count -ne 1) { throw "Expected one add-on, found $($files.Count)" }
+          New-Item -ItemType Directory -Path artifact -Force | Out-Null
+          Copy-Item $files[0].FullName artifact/
+          $hash = (Get-FileHash artifact/renodx-rdr2dx12.addon64 -Algorithm SHA256).Hash
+          @(
+            "Variant: ${{ matrix.variant }}"
+            "Port: $(git -C port rev-parse HEAD)"
+            "Upstream: $(git -C upstream rev-parse HEAD)"
+            "SHA256: $hash"
+          ) | Set-Content artifact/build-info.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rdr2dx12-${{ matrix.variant }}
+          path: artifact/
+          if-no-files-found: error
