@@ -292,6 +292,7 @@ float3 ApplyToneMap(float3 _676, bool _679, float _638, float _m6, uint _m4, flo
 }
 
 float3 EncodeLUTInput(float3 x, float _m11, float _m12, float _m13, float _m14, bool skip_encoding) {
+  [branch]
   if (CUSTOM_LUT_ENCODING != 0.f) {  // sRGB-like encoding (defaults to 2.2, controlled by the SDR gamma slider)
     return EncodeRDR2Gamma(x);
   } else {  // vanilla (2.2 sRGB-like in SDR, none in HDR)
@@ -311,6 +312,7 @@ float3 EncodeLUTInput(float3 x) {
 }
 
 float3 DecodeLUTInput(float3 lut_output, float3 lut_input, float compression_scale) {
+  [branch]
   if (CUSTOM_LUT_ENCODING != 0.f) {  // Custom encoded domain
     lut_output = DecodeSRGB(lut_output) / compression_scale;
     if (CUSTOM_LUT_STRENGTH != 1.f) {
@@ -423,6 +425,7 @@ float3 ApplyGradingAndDisplayMap(float3 ungraded_bt709, float2 texcoord) {
       graded_bt2020 = ungraded_bt2020;
     }
 
+    [branch]
     if (CUSTOM_GRAIN_STRENGTH > 0.f) {
       graded_bt2020 = ApplyFilmGrainBT2020(graded_bt2020, texcoord, CUSTOM_RANDOM, CUSTOM_GRAIN_STRENGTH * 0.03f);
     }
