@@ -17,12 +17,12 @@ jobs:
       matrix:
         variant: [baseline, experimental]
     steps:
-      - uses: actions/checkout@v4.1.7
+      - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ matrix.variant == 'baseline' && 'f20c3c3003c29fc17697a7ab2ddf1cdc9389b0b0' || github.sha }}
           path: port
           persist-credentials: false
-      - uses: actions/checkout@v4.1.7
+      - uses: actions/checkout@v7.0.1
         with:
           repository: clshortfuse/renodx
           ref: bfdb52d3c75a943690ab8eb9e6716bc2ed509492
@@ -41,9 +41,47 @@ jobs:
         shell: pwsh
         working-directory: upstream
         run: .\scripts\setup-dev-env.ps1 -Update -Tools dxc,slang,glslang,spirv-tools
-      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Initialize Visual Studio x64 environment
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $install = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if ($LASTEXITCODE -ne 0 -or -not $install) { throw 'Visual Studio C++ tools not found' }
+          $devShell = Join-Path $install 'Common7/Tools/Launch-VsDevShell.ps1'
+          & $devShell -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) { throw 'MSVC initialization failed' }
+          # Export developer environment to subsequent steps; PATH has its own Actions file.
+          Get-ChildItem Env: | Where-Object {
+            $_.Name -match '^(INCLUDE|LIB|LIBPATH|VCTools.*|VCINSTALLDIR|VSINSTALLDIR|VisualStudioVersion|WindowsSdk.*|WindowsSDK.*|UniversalCRT.*|UCRT.*|VSCMD_.*|DevEnvDir|ExtensionSdkDir|Framework.*|NETFXSDKDir)      - name: Configure CMake
+        working-directory: upstream
+        run: cmake --preset vs-x64
+      - name: Build only RDR2 DX12
+        working-directory: upstream
+        run: cmake --build --preset vs-x64-release --target rdr2dx12 --verbose
+      - name: Package add-on and provenance
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem upstream/build.vs -Recurse -File -Filter 'renodx-rdr2dx12.addon64')
+          if ($files.Count -ne 1) { throw "Expected one add-on, found $($files.Count)" }
+          New-Item -ItemType Directory -Path artifact -Force | Out-Null
+          Copy-Item $files[0].FullName artifact/
+          $hash = (Get-FileHash artifact/renodx-rdr2dx12.addon64 -Algorithm SHA256).Hash
+          @(
+            "Variant: ${{ matrix.variant }}"
+            "Port: $(git -C port rev-parse HEAD)"
+            "Upstream: $(git -C upstream rev-parse HEAD)"
+            "SHA256: $hash"
+          ) | Set-Content artifact/build-info.txt
+      - uses: actions/upload-artifact@v7.0.2
         with:
-          arch: amd64
+          name: rdr2dx12-${{ matrix.variant }}
+          path: artifact/
+          if-no-files-found: error
+
+          } | ForEach-Object {
+            "$($_.Name)=$($_.Value)" >> $env:GITHUB_ENV
+          }
+          $env:Path -split ';' | Where-Object { $_ } | Select-Object -Unique | ForEach-Object { $_ } | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Configure CMake
         working-directory: upstream
         run: cmake --preset vs-x64
@@ -64,7 +102,7 @@ jobs:
             "Upstream: $(git -C upstream rev-parse HEAD)"
             "SHA256: $hash"
           ) | Set-Content artifact/build-info.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: rdr2dx12-${{ matrix.variant }}
           path: artifact/
