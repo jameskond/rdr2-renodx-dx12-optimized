@@ -4,6 +4,8 @@ on:
   push:
     branches: ['perf/rdna2-stability', 'main']
     tags: ['v*']
+  pull_request:
+    branches: ['main']
   workflow_dispatch:
 
 permissions:
@@ -97,8 +99,9 @@ jobs:
           New-Item -ItemType Directory -Path artifact -Force | Out-Null
           Copy-Item $files[0].FullName artifact/
           Copy-Item port/LICENSE artifact/
-          Copy-Item port/THIRD_PARTY_NOTICES.md artifact/
-          Copy-Item port/CHANGELOG.md artifact/
+          # Historical baseline does not contain release documents.
+          if (Test-Path port/THIRD_PARTY_NOTICES.md) { Copy-Item port/THIRD_PARTY_NOTICES.md artifact/ }
+          if (Test-Path port/CHANGELOG.md) { Copy-Item port/CHANGELOG.md artifact/ }
           $hash = (Get-FileHash artifact/renodx-rdr2dx12.addon64 -Algorithm SHA256).Hash
           "$hash  renodx-rdr2dx12.addon64" | Set-Content artifact/SHA256SUMS.txt -Encoding ascii
           @(
