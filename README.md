@@ -1,19 +1,38 @@
-# RenoDX for Red Dead Redemption 2 — DirectX 12
+# RenoDX for Red Dead Redemption 2 — DirectX 12 (Optimized)
 
-An unofficial DX12 port of [Musa Haji's Vulkan HDR mod](https://github.com/clshortfuse/renodx/tree/main/src/games/rdr2vk)
-for [RenoDX](https://github.com/clshortfuse/renodx). RDR2 ships both a Vulkan and a DX12 renderer;
-upstream RenoDX only supports Vulkan, so this project targets DX12.
+An unofficial stability-focused fork of [jakeypiez's DX12 port](https://github.com/jakeypiez/rdr2-renodx-dx12), based on [Musa Haji's Vulkan HDR mod](https://github.com/clshortfuse/renodx/tree/main/src/games/rdr2vk) and the [RenoDX framework](https://github.com/clshortfuse/renodx).
 
-> **Status: work in progress.** The add-on builds, loads, and replaces all 19 shaders in the
-> capture — the 9 tone-map passes and the 10 output/PQ-encode variants — but **nothing has been
-> tested in game**. See [Status](#status) for exactly what is verified.
+## Release status
 
-**[Download the latest build](https://github.com/jakeypiez/rdr2-renodx-dx12/releases/latest)** —
-`renodx-rdr2dx12.addon64`, requires ReShade 6.8.0+ and the DX12 renderer.
+**v0.2.0 release candidate — not yet a validated stable release.** Windows CI run [46466362388](https://github.com/jameskond/rdr2-renodx-dx12-optimized/actions/runs/46466362388) successfully built the Experimental 01 shader source using Node24 actions. Earlier experimental binaries have completed RDR2 DX12 benchmarks on an RX 6800 XT / Ryzen 5 5600X. The new CI binary still needs runtime validation; shader replacement coverage, HDR accuracy and compatibility on other GPUs are not established.
 
-The decompiler patch this port needed lives in a GPL fork:
-[jakeypiez/3Dmigoto `sm51-support`](https://github.com/jakeypiez/3Dmigoto/releases/tag/sm51-support).
-It is kept separate from this MIT repository so the two licences never mix.
+### Changes compared with the original DX12 port
+
+- Three HLSL branching hints in the tone-map and grading paths (Experimental 01).
+- Windows CI using pinned RenoDX source revision, Node24 checkout/upload actions and native Visual Studio initialization.
+- SHA256 and source revision manifest for each CI binary.
+- Later cubic-solver, LMS and additional branching experiments are deliberately excluded.
+
+No guaranteed performance improvement is claimed. Earlier benchmarks had differences in background memory usage and upscaler initialization.
+
+## Installation and rollback
+
+1. Use the DX12 renderer and a compatible ReShade 6.8.0+ installation with add-on support. Test in Story Mode only; do not use this mod in Online.
+2. Close RDR2 and back up your existing RenoDX add-on outside the game directory.
+3. Download the [release candidate CI artifact](https://github.com/jameskond/rdr2-renodx-dx12-optimized/actions/runs/46466362388/artifacts/15401995697) (GitHub login may be required). Extract it and compare the add-on SHA256 with `build-info.txt` using PowerShell `Get-FileHash -Algorithm SHA256`.
+4. Copy only `renodx-rdr2dx12.addon64` next to `RDR2.exe`. Do not leave multiple active RenoDX add-ons in that directory.
+5. Launch the game and check the ReShade add-on overlay, HDR appearance and any upscaler you use. OptiScaler is optional and is not included.
+6. To roll back, close the game, remove the new add-on and restore the original backup if desired.
+
+Stable releases will be available from the [fork's Releases page](https://github.com/jameskond/rdr2-renodx-dx12-optimized/releases) after validation.
+
+## Reporting problems
+
+Include GPU, driver, renderer, ReShade version, add-on SHA256, HDR configuration, optional upscaler version/settings, and steps to reproduce. Review logs for personal information before uploading them.
+
+## Original port technical documentation
+
+The following technical notes describe the upstream DX12 port and its original verification state, not independent validation of this fork. The original macOS build instructions are retained for reference. The GPL 3Dmigoto decompiler patch remains separate from the MIT port.
 
 ## Contents
 
