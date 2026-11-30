@@ -218,6 +218,8 @@ float ApplyAnchoredCInfinityShoulderMaxChannelScale(float3 color, float peak, fl
 float3 ApplyToneMap(float3 _676, bool _679, float _638, float _m6, uint _m4, float _m10, float3 _488, float4 _489) {
   float3 untonemapped = _676;
   float3 tonemapped;
+  // The mode is supplied by the injection constant buffer, uniform per draw.
+  [branch]
   if (RENODX_TONE_MAP_TYPE == 0.f) {
     float3 _742;
     if (_679) {
@@ -242,6 +244,7 @@ float3 ApplyToneMap(float3 _676, bool _679, float _638, float _m6, uint _m4, flo
     float pivot_point = rdr2_tonemap_FindSecondDerivativeRootMax(A, B, C, D, E);
 
     untonemapped = max((float3)(0.0), untonemapped * _638);
+    [branch]
     if (RENODX_TONE_MAP_TYPE == 1.f) {  // Enhanced
       float3 bt709_white_lms = renodx_tonemap_psycho22_StockmanLMSFromBT709((float3)(1.0));
       untonemapped = renodx_tonemap_psycho22_StockmanLMSFromBT709(untonemapped);
@@ -383,6 +386,7 @@ float3 CompressLUTInputAlt(float3 color, uint _m3, float _m7, float _m8, float _
 }
 
 float3 ApplyGradingAndDisplayMap(float3 ungraded_bt709, float2 texcoord) {
+  [branch]
   if (IS_TONEMAPPED == 0.f) {
     ungraded_bt709 = GammaSafe(ungraded_bt709, false);
 
