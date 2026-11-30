@@ -2,7 +2,7 @@ name: RDR2 DX12 experimental Windows build
 
 on:
   push:
-    branches: ['perf/rdna2-optimization']
+    branches: ['perf/rdna2-combined']
   workflow_dispatch:
 
 permissions:
@@ -15,11 +15,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [baseline, experimental]
+        variant: [baseline, experimental01, combined]
     steps:
       - uses: actions/checkout@v4.1.7
         with:
-          ref: ${{ matrix.variant == 'baseline' && 'f20c3c3003c29fc17697a7ab2ddf1cdc9389b0b0' || github.sha }}
+          ref: ${{ matrix.variant == 'baseline' && 'f20c3c3003c29fc17697a7ab2ddf1cdc9389b0b0' || matrix.variant == 'experimental01' && '3adad3dec6c02d0ebfe2946e5b70049af8879fc2' || github.sha }}
           path: port
           persist-credentials: false
       - uses: actions/checkout@v4.1.7
