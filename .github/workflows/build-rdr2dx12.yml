@@ -2,7 +2,8 @@ name: RDR2 DX12 stability candidate Node24
 
 on:
   push:
-    branches: ['perf/rdna2-stability']
+    branches: ['perf/rdna2-stability', 'main']
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
@@ -17,12 +18,12 @@ jobs:
       matrix:
         variant: [baseline, stable]
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ matrix.variant == 'baseline' && 'f20c3c3003c29fc17697a7ab2ddf1cdc9389b0b0' || '3adad3dec6c02d0ebfe2946e5b70049af8879fc2' }}
+          ref: ${{ matrix.variant == 'baseline' && 'f20c3c3003c29fc17697a7ab2ddf1cdc9389b0b0' || github.sha }}
           path: port
           persist-credentials: false
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: clshortfuse/renodx
           ref: bfdb52d3c75a943690ab8eb9e6716bc2ed509492
@@ -73,6 +74,21 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed' }
           cmake --build --preset vs-x64-release --target rdr2dx12 --verbose
           if ($LASTEXITCODE -ne 0) { throw 'CMake build failed' }
+      - name: Inspect PE headers and imports
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem upstream/build.vs -Recurse -File -Filter 'renodx-rdr2dx12.addon64')
+          if ($files.Count -ne 1) { throw 'Expected exactly one add-on' }
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $install = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          & (Join-Path $install 'Common7/Tools/Launch-VsDevShell.ps1') -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          $headers = & dumpbin /headers $files[0].FullName
+          if ($LASTEXITCODE -ne 0) { throw 'PE inspection failed' }
+          $headers
+          if (($headers -join "`n") -notmatch '8664 machine') { throw 'Expected x64 PE' }
+          if (($headers -join "`n") -notmatch 'Dynamic base' -or ($headers -join "`n") -notmatch 'NX compatible') { throw 'Missing ASLR or DEP' }
+          & dumpbin /imports /exports /loadconfig $files[0].FullName
+          if ($LASTEXITCODE -ne 0) { throw 'PE import inspection failed' }
       - name: Package add-on and provenance
         shell: pwsh
         run: |
@@ -80,14 +96,18 @@ jobs:
           if ($files.Count -ne 1) { throw "Expected one add-on, found $($files.Count)" }
           New-Item -ItemType Directory -Path artifact -Force | Out-Null
           Copy-Item $files[0].FullName artifact/
+          Copy-Item port/LICENSE artifact/
+          Copy-Item port/THIRD_PARTY_NOTICES.md artifact/
+          Copy-Item port/CHANGELOG.md artifact/
           $hash = (Get-FileHash artifact/renodx-rdr2dx12.addon64 -Algorithm SHA256).Hash
+          "$hash  renodx-rdr2dx12.addon64" | Set-Content artifact/SHA256SUMS.txt -Encoding ascii
           @(
             "Variant: ${{ matrix.variant }}"
             "Port: $(git -C port rev-parse HEAD)"
             "Upstream: $(git -C upstream rev-parse HEAD)"
             "SHA256: $hash"
           ) | Set-Content artifact/build-info.txt
-      - uses: actions/upload-artifact@v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rdr2dx12-${{ matrix.variant }}
           path: artifact/
