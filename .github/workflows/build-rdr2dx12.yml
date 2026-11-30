@@ -158,3 +158,100 @@ jobs:
       - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
         with:
           subject-path: artifact/renodx-rdr2dx12.addon64
+
+  codeql:
+    if: github.event_name != 'pull_request'
+    runs-on: windows-2022
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: port
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: clshortfuse/renodx
+          ref: bfdb52d3c75a943690ab8eb9e6716bc2ed509492
+          submodules: recursive
+          path: upstream
+          persist-credentials: false
+      - name: Overlay DX12 port
+        shell: pwsh
+        run: |
+          $dest = 'upstream/src/games/rdr2dx12'
+          if (Test-Path $dest) { Remove-Item $dest -Recurse -Force }
+          Copy-Item 'port/src/games/rdr2dx12' $dest -Recurse
+          $shaders = @(Get-ChildItem "$dest/shaders" -Filter '*.ps_5_1.hlsl')
+          if ($shaders.Count -ne 19) { throw "Expected 19 shaders" }
+      - name: Set up shader tools
+        shell: pwsh
+        working-directory: upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $scriptPath = Join-Path $PWD 'scripts/setup-dev-env.ps1'
+          $source = [IO.File]::ReadAllText($scriptPath)
+          $needle = '$releaseApiUrl = "https://api.github.com/repos/$Repo/releases/tags/$Tag"'
+          if ([regex]::Matches($source, [regex]::Escape($needle)).Count -ne 1) {
+            throw 'Unexpected upstream release API implementation'
+          }
+          $injection = @'
+            if ($env:GH_TOKEN) {
+              $headers['Authorization'] = "Bearer $env:GH_TOKEN"
+            }
+          '@
+          $source = $source.Replace($needle, $injection + "`n  " + $needle)
+          # Verify every archive before upstream extracts or executes its contents.
+          $installNeedle = '$installSucceeded = Install-ToolFromArchive -Name $name -ArchivePath $archivePath'
+          if ([regex]::Matches($source, [regex]::Escape($installNeedle)).Count -ne 1) {
+            throw 'Unexpected upstream archive installation implementation'
+          }
+          $verify = @'
+                $lockedHashes = @{
+                  'dxc_2026_02_20.zip' = 'a1e89031421cf3c1fca6627766ab3020ca4f962ac7e2caa7fab2b33a8436151e'
+                  'slang-2026.14.1-windows-x86_64.zip' = '5ed0a59d650a0af0aca45d5db4e083b3d8fb5cea05748747dd95dfbe9c580658'
+                  'glslang-16.5.0-windows-x86_64-release.zip' = '06b71298b750268c127f2ee7ae0ef7525e2068120c6c8a3a08b2f58ca6f325ce'
+                  'SPIRV-Tools-v2026.4-windows-x64.zip' = 'c9425807ef66c32e28791e22b1882078478f34eb16455c1fc6573ec91f1f2431'
+                }
+                $archiveName = [IO.Path]::GetFileName($archivePath)
+                if (-not $lockedHashes.ContainsKey($archiveName)) {
+                  throw "Unpinned shader tool archive: $archiveName"
+                }
+                if ((Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash -ne $lockedHashes[$archiveName]) {
+                  throw "Shader tool checksum mismatch: $archiveName"
+                }
+          '@
+          $source = $source.Replace($installNeedle, $verify + "`n      " + $installNeedle)
+          [IO.File]::WriteAllText($scriptPath, $source)
+          .\scripts\setup-dev-env.ps1 -Update -Tools dxc,slang,glslang,spirv-tools
+          if ($LASTEXITCODE -ne 0) { throw 'Shader tool setup failed' }
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          languages: c-cpp
+          build-mode: manual
+          source-root: upstream
+      - name: Configure and build in native Visual Studio environment
+        shell: pwsh
+        working-directory: upstream
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $install = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if ($LASTEXITCODE -ne 0 -or -not $install) { throw 'Visual Studio C++ tools not found' }
+          & (Join-Path $install 'Common7/Tools/Launch-VsDevShell.ps1') -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) { throw 'MSVC initialization failed' }
+          cmake --preset vs-x64
+          if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed' }
+          cmake --build --preset vs-x64-release --target rdr2dx12 --verbose
+          if ($LASTEXITCODE -ne 0) { throw 'CMake build failed' }
+      - name: Analyze C++
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        with:
+          category: /language:c-cpp
